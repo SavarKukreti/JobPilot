@@ -1,5 +1,7 @@
 # JobPilot
 
+[![Tests](https://github.com/SavarKukreti/JobPilot/actions/workflows/tests.yml/badge.svg)](https://github.com/SavarKukreti/JobPilot/actions/workflows/tests.yml)
+
 A local, single-user job-search assistant for a 2026 B.Tech Computer Engineering graduate in
 Mumbai. Every morning it finds new fresher tech jobs in Mumbai, Navi Mumbai and Thane, scores
 them against your resume with Claude, and prepares a tailored resume (DOCX + PDF) and recruiter
