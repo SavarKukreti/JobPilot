@@ -522,3 +522,7 @@ backend/jobpilot/
 frontend/src/
   pages/settings/    Settings page, Check Claude panel, keys, roles, templates
 ```
+
+## License
+
+MIT. See [LICENSE](LICENSE).
