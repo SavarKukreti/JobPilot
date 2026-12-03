@@ -1,0 +1,18 @@
+backend/.venv/
+backend/*.egg-info/
+__pycache__/
+.pytest_cache/
+frontend/node_modules/
+frontend/dist/
+*.tsbuildinfo
+.DS_Store
+
+# Local tool settings (contain your Mac paths)
+.claude/
+
+# Never commit app data or secrets (they live in ~/.jobpilot, but just in case)
+.jobpilot/
+*.db
+*.db-*
+secret.key
+.env

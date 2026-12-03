@@ -1,0 +1,208 @@
+#!/bin/bash
+# JobPilot: one command to set up, build and start. Runs only on this Mac (127.0.0.1).
+#
+#   ./jobpilot              set up on first use, rebuild the dashboard if it changed,
+#                           start JobPilot and open it in your browser. Ctrl+C stops it.
+#   ./jobpilot sign-in      sign in to JobPilot's own Claude profile (once)
+#   ./jobpilot doctor       check that everything JobPilot needs is installed
+#   ./jobpilot test         run all tests
+#
+# Options: --no-open (do not open the browser)
+# Environment: JOBPILOT_PORT (default 8765), JOBPILOT_DATA_DIR (default ~/.jobpilot)
+
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+BACKEND="$ROOT/backend"
+FRONTEND="$ROOT/frontend"
+VENV="$BACKEND/.venv"
+PORT="${JOBPILOT_PORT:-8765}"
+DATA="${JOBPILOT_DATA_DIR:-$HOME/.jobpilot}"
+case "$DATA" in /*) ;; *) DATA="$(pwd)/$DATA" ;; esac  # always an absolute path
+URL="http://127.0.0.1:$PORT"
+OPEN=1
+
+say()  { printf '\033[1mJobPilot:\033[0m %s\n' "$*"; }
+warn() { printf '\033[33mJobPilot:\033[0m %s\n' "$*" >&2; }
+die()  { printf '\033[31mJobPilot:\033[0m %s\n' "$*" >&2; exit 1; }
+
+# ---- find tools -------------------------------------------------------------------------
+
+find_python() {
+  local c
+  for c in python3.12 /opt/homebrew/bin/python3.12 /usr/local/bin/python3.12; do
+    if command -v "$c" >/dev/null 2>&1 && "$c" -c 'import sys; sys.exit(0 if sys.version_info[:2] == (3, 12) else 1)' 2>/dev/null; then
+      command -v "$c"; return 0
+    fi
+  done
+  return 1
+}
+
+find_claude() {
+  local c
+  for c in "$(command -v claude 2>/dev/null || true)" "$HOME/.local/bin/claude" "$HOME/.claude/local/claude" /opt/homebrew/bin/claude /usr/local/bin/claude; do
+    if [ -n "$c" ] && [ -x "$c" ]; then echo "$c"; return 0; fi
+  done
+  return 1
+}
+
+find_soffice() {
+  local c
+  for c in /Applications/LibreOffice.app/Contents/MacOS/soffice "$(command -v soffice 2>/dev/null || true)"; do
+    if [ -n "$c" ] && [ -x "$c" ]; then echo "$c"; return 0; fi
+  done
+  return 1
+}
+
+# Run a step quietly; on failure show its output and stop with a clear message.
+run_logged() {
+  local what="$1"; shift
+  local log
+  log="$(mktemp -t jobpilot)"
+  if ! "$@" >"$log" 2>&1; then
+    tail -40 "$log" >&2
+    rm -f "$log"
+    die "$what (details above)."
+  fi
+  rm -f "$log"
+}
+
+node_major() { node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0; }
+
+# ---- setup and build ----------------------------------------------------------------------
+
+setup_backend() {
+  local py
+  py="$(find_python)" || die "Python 3.12 is needed. Install it with: brew install python@3.12"
+  if [ ! -x "$VENV/bin/python" ]; then
+    say "Creating the Python environment (first run)"
+    "$py" -m venv "$VENV"
+  fi
+  if [ ! -f "$VENV/.jobpilot-installed" ] || [ "$BACKEND/pyproject.toml" -nt "$VENV/.jobpilot-installed" ]; then
+    say "Installing Python packages"
+    run_logged "Installing Python packages failed" "$VENV/bin/python" -m pip install --upgrade pip
+    run_logged "Installing Python packages failed" "$VENV/bin/python" -m pip install -e "$BACKEND[dev]"
+    touch "$VENV/.jobpilot-installed"
+  fi
+}
+
+setup_frontend() {
+  command -v node >/dev/null 2>&1 || die "Node.js 20 or newer is needed. Install it with: brew install node"
+  [ "$(node_major)" -ge 20 ] || die "Node.js 20 or newer is needed (found $(node -v)). Update it with: brew upgrade node"
+  if [ ! -d "$FRONTEND/node_modules" ] || [ "$FRONTEND/package-lock.json" -nt "$FRONTEND/node_modules/.package-lock.json" ]; then
+    say "Installing dashboard packages"
+    run_logged "Installing dashboard packages failed" npm --prefix "$FRONTEND" ci --no-audit --no-fund
+  fi
+}
+
+build_frontend() {
+  local stamp="$FRONTEND/dist/index.html" changed=""
+  if [ -f "$stamp" ]; then
+    changed="$(find "$FRONTEND/src" "$FRONTEND/public" "$FRONTEND/index.html" "$FRONTEND/package.json" \
+      "$FRONTEND/vite.config.ts" -newer "$stamp" -print -quit 2>/dev/null || true)"
+  fi
+  if [ ! -f "$stamp" ] || [ -n "$changed" ]; then
+    say "Building the dashboard"
+    run_logged "Building the dashboard failed" npm --prefix "$FRONTEND" run build
+  fi
+}
+
+health() { curl -fsS --max-time 2 "$URL/api/health" 2>/dev/null | grep -q '"ok":true'; }
+
+# ---- commands --------------------------------------------------------------------------------
+
+cmd_start() {
+  if health; then
+    say "JobPilot is already running at $URL"
+    [ "$OPEN" = 1 ] && open "$URL"
+    exit 0
+  fi
+  if lsof -nP -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1; then
+    die "Port $PORT is used by another program. Close it, or start with: JOBPILOT_PORT=8775 ./jobpilot"
+  fi
+
+  setup_backend
+  setup_frontend
+  build_frontend
+
+  find_claude >/dev/null || warn "Claude Code is not installed. Install it, then run: ./jobpilot sign-in"
+  find_soffice >/dev/null || warn "LibreOffice is not installed: tailored resumes come as DOCX only until you install it."
+
+  say "Starting at $URL (data in $DATA). Press Ctrl+C to stop."
+  JOBPILOT_PORT="$PORT" JOBPILOT_DATA_DIR="$DATA" "$VENV/bin/python" -m jobpilot &
+  local pid=$!
+  # Ctrl+C in the terminal already reaches the server (same process group): just wait for it.
+  # Anything else that stops this script (closing the window, kill) asks the server to stop.
+  trap 'wait "$pid" 2>/dev/null || true; say "Stopped."; exit 0' INT
+  trap 'kill -TERM "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; say "Stopped."; exit 0' TERM HUP
+
+  local i
+  for i in $(seq 1 60); do
+    health && break
+    kill -0 "$pid" 2>/dev/null || die "JobPilot stopped while starting. See the messages above."
+    sleep 0.5
+  done
+  health || die "JobPilot did not start within 30 seconds."
+  say "Ready: $URL"
+  [ "$OPEN" = 1 ] && open "$URL"
+  wait "$pid"
+}
+
+cmd_sign_in() {
+  local claude
+  claude="$(find_claude)" || die "Install Claude Code first: https://docs.claude.com/en/docs/claude-code/setup"
+  mkdir -p "$DATA/claude-config"
+  chmod 700 "$DATA"
+  say "Opening Anthropic's sign-in for JobPilot's own Claude profile ($DATA/claude-config)."
+  say "Choose your Claude subscription (Pro). JobPilot never sees your login."
+  # Never let an API key or bare mode reach the login (it would switch to API billing).
+  env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_BASE_URL -u CLAUDE_CODE_SIMPLE \
+    CLAUDE_CONFIG_DIR="$DATA/claude-config" "$claude" auth login --claudeai
+  env -u ANTHROPIC_API_KEY CLAUDE_CONFIG_DIR="$DATA/claude-config" "$claude" auth status --text || true
+  say "Done. In JobPilot, open Settings and press Check Claude."
+}
+
+cmd_doctor() {
+  local ok=1 p c s
+  if p="$(find_python)"; then say "Python 3.12: $p"; else warn "Python 3.12 missing: brew install python@3.12"; ok=0; fi
+  if command -v node >/dev/null 2>&1 && [ "$(node_major)" -ge 20 ]; then say "Node.js: $(node -v)"
+  else warn "Node.js 20+ missing: brew install node"; ok=0; fi
+  if c="$(find_claude)"; then
+    say "Claude Code: $("$c" --version 2>/dev/null | head -1)"
+    if env -u ANTHROPIC_API_KEY CLAUDE_CONFIG_DIR="$DATA/claude-config" "$c" auth status --json >/dev/null 2>&1; then
+      say "JobPilot's Claude profile: signed in"
+    else warn "JobPilot's Claude profile: not signed in. Run: ./jobpilot sign-in"; ok=0; fi
+  else warn "Claude Code missing: https://docs.claude.com/en/docs/claude-code/setup"; ok=0; fi
+  if s="$(find_soffice)"; then say "LibreOffice: $("$s" --version 2>/dev/null | head -1 | cut -d' ' -f1-2)"
+  else warn "LibreOffice missing (needed for PDFs): see README, LibreOffice"; ok=0; fi
+  if health; then say "JobPilot is running at $URL"; else say "JobPilot is not running (start it with ./jobpilot)"; fi
+  [ "$ok" = 1 ] && say "All set." || warn "Fix the items above, then run ./jobpilot doctor again."
+}
+
+cmd_test() {
+  setup_backend
+  setup_frontend
+  say "Backend tests"
+  (cd "$BACKEND" && "$VENV/bin/python" -m pytest -p no:warnings)
+  say "Dashboard type check and tests"
+  (cd "$FRONTEND" && npx tsc -b && npx vitest run)
+}
+
+# ---- main -------------------------------------------------------------------------------------
+
+CMD="start"
+for arg in "$@"; do
+  case "$arg" in
+    --no-open) OPEN=0 ;;
+    start|sign-in|doctor|test) CMD="$arg" ;;
+    -h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) die "Unknown option: $arg (try ./jobpilot --help)" ;;
+  esac
+done
+
+case "$CMD" in
+  start) cmd_start ;;
+  sign-in) cmd_sign_in ;;
+  doctor) cmd_doctor ;;
+  test) cmd_test ;;
+esac
