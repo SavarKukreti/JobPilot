@@ -525,6 +525,10 @@ frontend/src/
   pages/settings/    Settings page, Check Claude panel, keys, roles, templates
 ```
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
