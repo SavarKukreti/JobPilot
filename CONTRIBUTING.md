@@ -1,6 +1,7 @@
 # Contributing to JobPilot
 
-Thanks for helping. JobPilot is a small, local-only app, so the bar for a change is simple: it
+Thanks for helping. Everyone taking part is expected to follow the
+[Code of Conduct](CODE_OF_CONDUCT.md). JobPilot is a small, local-only app, so the bar for a change is simple: it
 keeps the user's data on their machine, it never sends anything on their behalf, and the tests
 pass.
 
