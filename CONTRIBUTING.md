@@ -101,7 +101,8 @@ JOBPILOT_DATA_DIR=/tmp/jobpilot-dev ./jobpilot
 ## Reporting security issues
 
 Do not open a public issue for anything that could expose keys, resumes or a Claude sign-in.
-Use GitHub's private vulnerability reporting on this repository instead.
+Use GitHub's private vulnerability reporting on this repository instead. See
+[SECURITY.md](SECURITY.md).
 
 ## License
 
