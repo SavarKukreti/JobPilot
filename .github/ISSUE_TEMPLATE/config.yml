@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security problem (private)
+    url: https://github.com/SavarKukreti/JobPilot/security/advisories/new
+    about: Anything that could expose keys, resumes or a Claude sign-in. Reported privately.
+  - name: Setup help
+    url: https://github.com/SavarKukreti/JobPilot#troubleshooting
+    about: Check the Troubleshooting section and ./jobpilot doctor first.

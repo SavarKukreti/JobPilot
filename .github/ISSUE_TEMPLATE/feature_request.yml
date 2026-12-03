@@ -1,0 +1,32 @@
+name: Feature request
+description: Suggest an improvement to JobPilot.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        JobPilot stays local-only, uses Claude only through the official Claude Code CLI, never scrapes logged-in sites (LinkedIn, Naukri, Indeed) and never sends anything for you. See [CONTRIBUTING.md](../blob/main/CONTRIBUTING.md#ground-rules). Requests that need one of these to change will be closed.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What is hard or missing today?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What you would like
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Other ways you considered
+  - type: checkboxes
+    id: rules
+    attributes:
+      label: Ground rules
+      options:
+        - label: This works without scraping, without sending anything for the user, and without data leaving the user's Mac (except Adzuna, Jooble and Claude).
+          required: true
